@@ -7,7 +7,8 @@ Plugin WordPress indépendant qui enregistre et gère les soumissions de Contact
 - Capture des soumissions CF7 validées, avant l'envoi de l'e-mail, afin que les données restent disponibles même si la livraison échoue.
 - Stockage générique des champs sous forme JSON : aucun champ propre à un formulaire n'est codé en dur.
 - Conservation de l'ordre des champs et prise en charge des tableaux de valeurs (cases à cocher et sélections multiples).
-- Enregistrement de l'identifiant et du nom du formulaire, de la date UTC et du statut final CF7 (`mail_sent`, `mail_failed`, etc.).
+- Enregistrement de l'identifiant et du nom du formulaire, de la date UTC, du statut final CF7 et des cinq champs UTM dans des colonnes dédiées.
+- Valeur `direct` appliquée à chaque champ UTM absent ou vide dès l'insertion en base.
 - Respect de la directive CF7 `do_not_store`.
 - Page d'administration avec recherche, filtres par formulaire et date, pagination, détails et suppression individuelle ou en lot.
 - Export CSV filtré : une ligne par soumission et des en-têtes synchronisés avec la vue choisie dans le filtre Formulaire.
@@ -30,7 +31,7 @@ La table est créée à l'activation. Le plugin vérifie aussi la version du sch
 
 ## Stockage
 
-Le plugin crée une table nommée `{$wpdb->prefix}cf7_submissions`. Elle contient des métadonnées communes (ID de formulaire, titre, date UTC, statut) ainsi que les champs soumis en JSON. Les modifications apportées aux champs des formulaires ne nécessitent pas de changement de schéma ni de configuration du plugin.
+Le plugin crée une table nommée `{$wpdb->prefix}cf7_submissions`. Elle contient des métadonnées communes (ID de formulaire, titre, date UTC, statut), cinq colonnes UTM dédiées et les champs soumis en JSON. À chaque insertion, les champs `utm_source`, `utm_medium`, `utm_campaign`, `utm_term` et `utm_content` sont extraits automatiquement ; une valeur manquante ou vide devient `direct`. Les valeurs UTM canoniques sont aussi incluses dans le JSON. Les modifications apportées aux autres champs des formulaires ne nécessitent pas de changement de schéma ni de configuration du plugin.
 
 Les noms des fichiers téléversés sont enregistrés. Le plugin ne copie pas les fichiers eux-mêmes : Contact Form 7 gère leur stockage temporaire et leur suppression.
 
@@ -44,7 +45,7 @@ Les soumissions invalides ou reconnues comme spam ne passent pas par le hook de 
 
 L'accès à la liste, aux détails, à la suppression, aux réglages et à l'export est réservé aux utilisateurs ayant la capacité `manage_options`. Les actions de suppression et d'export utilisent des nonces.
 
-L'export CSV respecte la recherche et les filtres de formulaire, de statut et de date. Il utilise un BOM UTF-8 pour la compatibilité Excel et garde une ligne par soumission. L'export et le tableau partagent la même définition de colonnes. Sans formulaire sélectionné, la vue générale contient `ID`, `Date (UTC)`, `Formulaire`, `Status` et `Submission Data`. Avec un formulaire sélectionné, elle contient `ID`, `Date (UTC)`, `Status`, puis une colonne par champ de ce formulaire. Les valeurs UTM restent incluses dans les champs du formulaire ou dans `Submission Data`. Les cellules susceptibles d'être interprétées comme des formules par un tableur sont neutralisées.
+L'export CSV respecte la recherche et les filtres de formulaire, de statut et de date. Il utilise un BOM UTF-8 pour la compatibilité Excel et garde une ligne par soumission. Sans formulaire sélectionné, le CSV contient `ID`, `Date (UTC)`, `Formulaire`, `Status`, les cinq colonnes UTM et `Submission Data`. Avec un formulaire sélectionné, il contient `ID`, `Date (UTC)`, `Status`, les cinq colonnes UTM, puis une colonne par autre champ de ce formulaire. Le tableau principal affiche uniquement `UTM Source` parmi les colonnes UTM ; les cinq valeurs restent visibles dans **View details**. Les cellules susceptibles d'être interprétées comme des formules par un tableur sont neutralisées.
 
 La vue générale regroupe les réponses sous la forme `nom_du_champ: valeur` dans `Submission Data`. La vue d'un formulaire affiche les champs individuellement, dans l'ordre du formulaire, et conserve les champs des anciennes soumissions qui ne figurent plus dans sa configuration actuelle. **View details** présente toutes les données avec les noms de champs.
 

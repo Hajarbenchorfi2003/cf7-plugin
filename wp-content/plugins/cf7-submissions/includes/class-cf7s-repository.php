@@ -5,7 +5,13 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
 final class CF7S_Repository {
 	public static function insert( $form_id, $form_title, array $fields, array $files, $status = 'pending' ) {
 		global $wpdb;
-		$payload = wp_json_encode( self::normalize( $fields ) );
+		$fields = self::normalize( $fields );
+		$utm = self::extract_utm( $fields );
+		foreach ( array_keys( $fields ) as $key ) {
+			if ( self::is_utm_field( $key ) ) { unset( $fields[ $key ] ); }
+		}
+		$fields = array_merge( $fields, $utm );
+		$payload = wp_json_encode( $fields );
 		$file_payload = wp_json_encode( self::normalize( $files ) );
 		if ( false === $payload || false === $file_payload ) { return false; }
 		$result = $wpdb->insert(
@@ -15,10 +21,15 @@ final class CF7S_Repository {
 				'form_title' => sanitize_text_field( $form_title ),
 				'submitted_at' => current_time( 'mysql', true ),
 				'status' => sanitize_key( $status ),
+				'utm_source' => $utm['utm_source'],
+				'utm_medium' => $utm['utm_medium'],
+				'utm_campaign' => $utm['utm_campaign'],
+				'utm_term' => $utm['utm_term'],
+				'utm_content' => $utm['utm_content'],
 				'fields' => $payload,
 				'files' => $file_payload,
 			),
-			array( '%d', '%s', '%s', '%s', '%s', '%s' )
+			array( '%d', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s' )
 		);
 		return false === $result ? false : (int) $wpdb->insert_id;
 	}
@@ -46,6 +57,24 @@ final class CF7S_Repository {
 			return is_string( $value ) ? sanitize_textarea_field( $value ) : $value;
 		}
 		return '';
+	}
+
+	public static function is_utm_field( $key ) {
+		return in_array( strtolower( preg_replace( '/[^a-z0-9]/i', '', (string) $key ) ), array( 'utmsource', 'utmmedium', 'utmcampaign', 'utmterm', 'utmcontent' ), true );
+	}
+
+	private static function extract_utm( array $fields ) {
+		$values = array_fill_keys( array( 'utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content' ), 'direct' );
+		foreach ( $fields as $key => $value ) {
+			$normalized_key = strtolower( preg_replace( '/[^a-z0-9]/i', '', (string) $key ) );
+			foreach ( array_keys( $values ) as $utm_key ) {
+				if ( $normalized_key !== str_replace( '_', '', $utm_key ) ) { continue; }
+				if ( is_array( $value ) ) { $value = implode( ', ', array_filter( array_map( 'strval', $value ), 'strlen' ) ); }
+				$value = is_scalar( $value ) ? trim( sanitize_textarea_field( (string) $value ) ) : '';
+				if ( '' !== $value ) { $values[ $utm_key ] = $value; }
+			}
+		}
+		return $values;
 	}
 
 	public static function query( array $args = array(), $paginate = true ) {

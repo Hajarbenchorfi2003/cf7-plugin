@@ -57,7 +57,7 @@ final class CF7S_Admin {
 		if ( $detail ) { self::render_detail( $detail ); return; }
 		$result = CF7S_Repository::query( $args );
 		$pages = max( 1, (int) ceil( $result['total'] / $args['per_page'] ) );
-		$columns = self::columns_for_form( $args['form_id'] );
+		$columns = self::columns_for_form( $args['form_id'], 'source' );
 		$export_url = wp_nonce_url( add_query_arg( array_merge( array( 'action' => 'cf7s_export' ), self::filter_query_args( $args ) ), admin_url( 'admin-post.php' ) ), 'cf7s_export' );
 		?>
 		<div class="wrap cf7s-wrap"><h1><?php esc_html_e( 'CF7 Submissions', 'cf7-submissions' ); ?></h1>
@@ -81,8 +81,11 @@ final class CF7S_Admin {
 
 	private static function render_detail( $row ) {
 		$fields = CF7S_Repository::decode( $row->fields ); $files = CF7S_Repository::decode( $row->files ); ?>
-		<div class="wrap cf7s-wrap"><h1><?php esc_html_e( 'Submission details', 'cf7-submissions' ); ?></h1><p><strong><?php esc_html_e( 'Form:', 'cf7-submissions' ); ?></strong> <?php echo esc_html( $row->form_title . ' (#' . $row->form_id . ')' ); ?> &nbsp; <strong><?php esc_html_e( 'Date (UTC):', 'cf7-submissions' ); ?></strong> <?php echo esc_html( $row->submitted_at ); ?> &nbsp; <strong><?php esc_html_e( 'Status:', 'cf7-submissions' ); ?></strong> <code><?php echo esc_html( self::status_label( $row->status ) ); ?></code></p><table class="widefat striped cf7s-details"><thead><tr><th><?php esc_html_e( 'Field', 'cf7-submissions' ); ?></th><th><?php esc_html_e( 'Value', 'cf7-submissions' ); ?></th></tr></thead><tbody>
-		<?php foreach ( $fields as $key => $value ) : ?><tr><th><?php echo esc_html( $key ); ?></th><td><?php echo nl2br( esc_html( self::display_value( $value ) ) ); ?></td></tr><?php endforeach; ?>
+		<div class="wrap cf7s-wrap"><h1><?php esc_html_e( 'Submission details', 'cf7-submissions' ); ?></h1><p><strong><?php esc_html_e( 'Form:', 'cf7-submissions' ); ?></strong> <?php echo esc_html( $row->form_title . ' (#' . $row->form_id . ')' ); ?> &nbsp; <strong><?php esc_html_e( 'Date (UTC):', 'cf7-submissions' ); ?></strong> <?php echo esc_html( $row->submitted_at ); ?> &nbsp; <strong><?php esc_html_e( 'Status:', 'cf7-submissions' ); ?></strong> <code><?php echo esc_html( self::status_label( $row->status ) ); ?></code></p>
+		<h2><?php esc_html_e( 'UTM information', 'cf7-submissions' ); ?></h2><table class="widefat striped cf7s-details"><thead><tr><th><?php esc_html_e( 'Field', 'cf7-submissions' ); ?></th><th><?php esc_html_e( 'Value', 'cf7-submissions' ); ?></th></tr></thead><tbody>
+		<?php foreach ( self::utm_labels() as $key => $label ) : ?><tr><th><?php echo esc_html( $label ); ?></th><td><?php echo esc_html( isset( $row->{ $key } ) && '' !== $row->{ $key } ? $row->{ $key } : 'direct' ); ?></td></tr><?php endforeach; ?>
+		</tbody></table><h2><?php esc_html_e( 'Submitted fields', 'cf7-submissions' ); ?></h2><table class="widefat striped cf7s-details"><thead><tr><th><?php esc_html_e( 'Field', 'cf7-submissions' ); ?></th><th><?php esc_html_e( 'Value', 'cf7-submissions' ); ?></th></tr></thead><tbody>
+		<?php foreach ( $fields as $key => $value ) : if ( CF7S_Repository::is_utm_field( $key ) ) { continue; } ?><tr><th><?php echo esc_html( $key ); ?></th><td><?php echo nl2br( esc_html( self::display_value( $value ) ) ); ?></td></tr><?php endforeach; ?>
 		</tbody></table><?php if ( $files ) : ?><h2><?php esc_html_e( 'Uploaded file names', 'cf7-submissions' ); ?></h2><pre><?php echo esc_html( wp_json_encode( $files, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) ); ?></pre><?php endif; ?><p><a class="button" href="<?php echo esc_url( admin_url( 'admin.php?page=cf7-submissions' ) ); ?>"><?php esc_html_e( 'Back to submissions', 'cf7-submissions' ); ?></a></p></div><?php
 	}
 
@@ -98,7 +101,7 @@ final class CF7S_Admin {
 	}
 
 	/** Shared table/export column definition for general and selected-form views. */
-	public static function columns_for_form( $form_id ) {
+	public static function columns_for_form( $form_id, $include_utm = true ) {
 		$columns = array(
 			array( 'key' => 'id', 'label' => __( 'ID', 'cf7-submissions' ), 'source' => 'meta' ),
 			array( 'key' => 'submitted_at', 'label' => __( 'Date (UTC)', 'cf7-submissions' ), 'source' => 'meta' ),
@@ -107,14 +110,33 @@ final class CF7S_Admin {
 			$columns[] = array( 'key' => 'form_title', 'label' => __( 'Formulaire', 'cf7-submissions' ), 'source' => 'meta' );
 		}
 		$columns[] = array( 'key' => 'status', 'label' => __( 'Status', 'cf7-submissions' ), 'source' => 'status' );
+		if ( 'source' === $include_utm ) {
+			$columns[] = array( 'key' => 'utm_source', 'label' => __( 'UTM Source', 'cf7-submissions' ), 'source' => 'utm' );
+		} elseif ( $include_utm ) {
+			foreach ( self::utm_labels() as $key => $label ) {
+				$columns[] = array( 'key' => $key, 'label' => $label, 'source' => 'utm' );
+			}
+		}
 		if ( absint( $form_id ) ) {
 			foreach ( CF7S_Repository::field_names_for_form( $form_id ) as $field_name ) {
-				$columns[] = array( 'key' => $field_name, 'label' => $field_name, 'source' => 'field' );
+				if ( ! CF7S_Repository::is_utm_field( $field_name ) ) {
+					$columns[] = array( 'key' => $field_name, 'label' => $field_name, 'source' => 'field' );
+				}
 			}
 		} else {
 			$columns[] = array( 'key' => 'submission_data', 'label' => __( 'Submission Data', 'cf7-submissions' ), 'source' => 'summary' );
 		}
 		return $columns;
+	}
+
+	private static function utm_labels() {
+		return array(
+			'utm_source' => __( 'UTM Source', 'cf7-submissions' ),
+			'utm_medium' => __( 'UTM Medium', 'cf7-submissions' ),
+			'utm_campaign' => __( 'UTM Campaign', 'cf7-submissions' ),
+			'utm_term' => __( 'UTM Term', 'cf7-submissions' ),
+			'utm_content' => __( 'UTM Content', 'cf7-submissions' ),
+		);
 	}
 
 	public static function column_value( $column, $row, array $fields ) {
@@ -123,6 +145,7 @@ final class CF7S_Admin {
 			return isset( $row->{ $column['key'] } ) ? $row->{ $column['key'] } : '';
 		}
 		if ( 'status' === $column['source'] ) { return self::status_label( $row->status ); }
+		if ( 'utm' === $column['source'] ) { return isset( $row->{ $column['key'] } ) && '' !== $row->{ $column['key'] } ? $row->{ $column['key'] } : 'direct'; }
 		if ( 'summary' === $column['source'] ) { return self::submission_data( $fields ); }
 		return isset( $fields[ $column['key'] ] ) ? self::display_value( $fields[ $column['key'] ] ) : '';
 	}
@@ -130,6 +153,7 @@ final class CF7S_Admin {
 	private static function submission_data( array $fields ) {
 		$parts = array();
 		foreach ( $fields as $name => $value ) {
+			if ( CF7S_Repository::is_utm_field( $name ) ) { continue; }
 			$parts[] = $name . ': ' . self::display_value( $value );
 		}
 		return implode( ' ; ', $parts );
