@@ -1,0 +1,107 @@
+<?php
+/** Administration list, details and deletion. */
+if ( ! defined( 'ABSPATH' ) ) { exit; }
+
+final class CF7S_Admin {
+	public static function init() {
+		add_action( 'admin_menu', array( __CLASS__, 'menu' ) );
+		add_action( 'admin_post_cf7s_delete', array( __CLASS__, 'delete' ) );
+		add_action( 'admin_enqueue_scripts', array( __CLASS__, 'assets' ) );
+		add_action( 'admin_init', array( __CLASS__, 'register_settings' ) );
+	}
+
+	public static function register_settings() {
+		register_setting( 'cf7s_settings', 'cf7s_delete_data_on_uninstall', array( 'type' => 'boolean', 'sanitize_callback' => static function ( $value ) { return (bool) $value; }, 'default' => false ) );
+	}
+
+	public static function render_settings() {
+		if ( ! current_user_can( 'manage_options' ) ) { wp_die( esc_html__( 'You are not allowed to manage settings.', 'cf7-submissions' ), '', array( 'response' => 403 ) ); }
+		?>
+		<div class="wrap cf7s-wrap"><h1><?php esc_html_e( 'CF7 Submissions Settings', 'cf7-submissions' ); ?></h1>
+		<form action="options.php" method="post"><?php settings_fields( 'cf7s_settings' ); ?>
+		<p><label><input type="checkbox" name="cf7s_delete_data_on_uninstall" value="1" <?php checked( get_option( 'cf7s_delete_data_on_uninstall', false ) ); ?> /> <?php esc_html_e( 'Delete all stored submissions when this plugin is uninstalled.', 'cf7-submissions' ); ?></label></p>
+		<?php submit_button(); ?></form></div><?php
+	}
+
+	public static function menu() {
+		add_menu_page( __( 'CF7 Submissions', 'cf7-submissions' ), __( 'CF7 Submissions', 'cf7-submissions' ), 'manage_options', 'cf7-submissions', array( __CLASS__, 'render' ), 'dashicons-feedback', 26 );
+		add_submenu_page( 'cf7-submissions', __( 'Settings', 'cf7-submissions' ), __( 'Settings', 'cf7-submissions' ), 'manage_options', 'cf7-submissions-settings', array( __CLASS__, 'render_settings' ) );
+	}
+	public static function assets( $hook ) { if ( 'toplevel_page_cf7-submissions' !== $hook ) { return; } wp_enqueue_style( 'cf7s-admin', CF7S_URL . 'assets/css/admin.css', array(), CF7S_VERSION ); wp_enqueue_script( 'cf7s-admin', CF7S_URL . 'assets/js/admin.js', array(), CF7S_VERSION, true ); }
+	public static function request_args() {
+		return array(
+			'search' => isset( $_REQUEST['s'] ) ? sanitize_text_field( wp_unslash( $_REQUEST['s'] ) ) : '',
+			'form_id' => isset( $_REQUEST['form_id'] ) ? absint( $_REQUEST['form_id'] ) : 0,
+			'from' => isset( $_REQUEST['date_from'] ) ? sanitize_text_field( wp_unslash( $_REQUEST['date_from'] ) ) : '',
+			'to' => isset( $_REQUEST['date_to'] ) ? sanitize_text_field( wp_unslash( $_REQUEST['date_to'] ) ) : '',
+			'page' => isset( $_REQUEST['paged'] ) ? absint( $_REQUEST['paged'] ) : 1,
+			'per_page' => 20,
+		);
+	}
+
+	public static function delete() {
+		if ( ! current_user_can( 'manage_options' ) ) { wp_die( esc_html__( 'You are not allowed to delete submissions.', 'cf7-submissions' ), '', array( 'response' => 403 ) ); }
+		check_admin_referer( 'cf7s_delete' );
+		CF7S_Repository::delete( isset( $_POST['submission_ids'] ) ? wp_unslash( $_POST['submission_ids'] ) : array() );
+		wp_safe_redirect( admin_url( 'admin.php?page=cf7-submissions&deleted=1' ) );
+		exit;
+	}
+
+	public static function render() {
+		if ( ! current_user_can( 'manage_options' ) ) { wp_die( esc_html__( 'You are not allowed to view submissions.', 'cf7-submissions' ), '', array( 'response' => 403 ) ); }
+		$args = self::request_args();
+		$detail = isset( $_GET['view'] ) ? CF7S_Repository::get( absint( $_GET['view'] ) ) : null;
+		if ( $detail ) { self::render_detail( $detail ); return; }
+		$result = CF7S_Repository::query( $args );
+		$pages = max( 1, (int) ceil( $result['total'] / $args['per_page'] ) );
+		$export_url = wp_nonce_url( add_query_arg( array_merge( array( 'action' => 'cf7s_export' ), self::filter_query_args( $args ) ), admin_url( 'admin-post.php' ) ), 'cf7s_export' );
+		?>
+		<div class="wrap cf7s-wrap"><h1><?php esc_html_e( 'CF7 Submissions', 'cf7-submissions' ); ?></h1>
+		<form method="get" class="cf7s-filters"><input type="hidden" name="page" value="cf7-submissions" />
+		<label><?php esc_html_e( 'Search', 'cf7-submissions' ); ?> <input type="search" name="s" value="<?php echo esc_attr( $args['search'] ); ?>" /></label>
+		<label><?php esc_html_e( 'Form', 'cf7-submissions' ); ?> <select name="form_id"><option value="0"><?php esc_html_e( 'All forms', 'cf7-submissions' ); ?></option><?php foreach ( CF7S_Repository::forms() as $form ) : ?><option value="<?php echo esc_attr( $form->form_id ); ?>" <?php selected( $args['form_id'], $form->form_id ); ?>><?php echo esc_html( $form->form_title . ' (#' . $form->form_id . ')' ); ?></option><?php endforeach; ?></select></label>
+		<label><?php esc_html_e( 'From', 'cf7-submissions' ); ?> <input type="date" name="date_from" value="<?php echo esc_attr( $args['from'] ); ?>" /></label>
+		<label><?php esc_html_e( 'To', 'cf7-submissions' ); ?> <input type="date" name="date_to" value="<?php echo esc_attr( $args['to'] ); ?>" /></label>
+		<button class="button"><?php esc_html_e( 'Filter', 'cf7-submissions' ); ?></button> <a class="button" href="<?php echo esc_url( $export_url ); ?>"><?php esc_html_e( 'Export filtered CSV', 'cf7-submissions' ); ?></a>
+		</form>
+		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>"><input type="hidden" name="action" value="cf7s_delete" /><?php wp_nonce_field( 'cf7s_delete' ); ?>
+		<table class="widefat fixed striped cf7s-table"><thead><tr><td class="check-column"><input type="checkbox" class="cf7s-select-all" /></td><th><?php esc_html_e( 'Date (UTC)', 'cf7-submissions' ); ?></th><th><?php esc_html_e( 'Form', 'cf7-submissions' ); ?></th><th><?php esc_html_e( 'Status', 'cf7-submissions' ); ?></th><th><?php esc_html_e( 'Fields', 'cf7-submissions' ); ?></th><th><?php esc_html_e( 'Action', 'cf7-submissions' ); ?></th></tr></thead><tbody>
+		<?php if ( ! $result['rows'] ) : ?><tr><td colspan="6"><?php esc_html_e( 'No submissions found.', 'cf7-submissions' ); ?></td></tr><?php endif; ?>
+		<?php foreach ( $result['rows'] as $row ) : $fields = CF7S_Repository::decode( $row->fields ); ?>
+		<tr><th class="check-column"><input type="checkbox" name="submission_ids[]" value="<?php echo esc_attr( $row->id ); ?>" /></th><td><?php echo esc_html( $row->submitted_at ); ?></td><td><?php echo esc_html( $row->form_title . ' (#' . $row->form_id . ')' ); ?></td><td><code><?php echo esc_html( $row->status ); ?></code></td><td><?php echo esc_html( implode( ', ', array_slice( self::field_values( $fields ), 0, 5 ) ) ); ?><?php echo count( self::field_values( $fields ) ) > 5 ? esc_html( ' +' . ( count( self::field_values( $fields ) ) - 5 ) ) : ''; ?></td><td><a href="<?php echo esc_url( add_query_arg( array( 'page' => 'cf7-submissions', 'view' => $row->id ), admin_url( 'admin.php' ) ) ); ?>"><?php esc_html_e( 'View details', 'cf7-submissions' ); ?></a></td></tr>
+		<?php endforeach; ?></tbody></table><p><button type="submit" class="button button-secondary" data-confirm="<?php echo esc_attr__( 'Delete selected submissions?', 'cf7-submissions' ); ?>"><?php esc_html_e( 'Delete selected', 'cf7-submissions' ); ?></button></p></form>
+		<?php if ( $pages > 1 ) : ?><div class="tablenav"><div class="tablenav-pages"><?php echo wp_kses_post( paginate_links( array( 'base' => add_query_arg( array_merge( array( 'page' => 'cf7-submissions', 'paged' => '%#%' ), self::filter_query_args( $args ) ), admin_url( 'admin.php' ) ), 'format' => '', 'current' => max( 1, $args['page'] ), 'total' => $pages ) ) ); ?></div></div><?php endif; ?>
+		</div><?php
+	}
+
+	private static function render_detail( $row ) {
+		$fields = CF7S_Repository::decode( $row->fields ); $files = CF7S_Repository::decode( $row->files ); ?>
+		<div class="wrap cf7s-wrap"><h1><?php esc_html_e( 'Submission details', 'cf7-submissions' ); ?></h1><p><strong><?php esc_html_e( 'Form:', 'cf7-submissions' ); ?></strong> <?php echo esc_html( $row->form_title . ' (#' . $row->form_id . ')' ); ?> &nbsp; <strong><?php esc_html_e( 'Date (UTC):', 'cf7-submissions' ); ?></strong> <?php echo esc_html( $row->submitted_at ); ?> &nbsp; <strong><?php esc_html_e( 'Status:', 'cf7-submissions' ); ?></strong> <code><?php echo esc_html( $row->status ); ?></code></p><table class="widefat striped cf7s-details"><thead><tr><th><?php esc_html_e( 'Field', 'cf7-submissions' ); ?></th><th><?php esc_html_e( 'Value', 'cf7-submissions' ); ?></th></tr></thead><tbody>
+		<?php foreach ( $fields as $key => $value ) : ?><tr><th><?php echo esc_html( $key ); ?></th><td><?php echo nl2br( esc_html( self::display_value( $value ) ) ); ?></td></tr><?php endforeach; ?>
+		</tbody></table><?php if ( $files ) : ?><h2><?php esc_html_e( 'Uploaded file names', 'cf7-submissions' ); ?></h2><pre><?php echo esc_html( wp_json_encode( $files, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) ); ?></pre><?php endif; ?><p><a class="button" href="<?php echo esc_url( admin_url( 'admin.php?page=cf7-submissions' ) ); ?>"><?php esc_html_e( 'Back to submissions', 'cf7-submissions' ); ?></a></p></div><?php
+	}
+
+	private static function field_values( array $fields ) {
+		$values = array();
+		foreach ( $fields as $value ) {
+			foreach ( self::flatten_values( $value ) as $item ) {
+				$item = trim( $item );
+				if ( '' !== $item ) { $values[] = $item; }
+			}
+		}
+		return $values;
+	}
+
+	private static function flatten_values( $value ) {
+		if ( is_array( $value ) ) {
+			$values = array();
+			foreach ( $value as $item ) { $values = array_merge( $values, self::flatten_values( $item ) ); }
+			return $values;
+		}
+		if ( is_scalar( $value ) ) { return array( (string) $value ); }
+		return array();
+	}
+
+	private static function display_value( $value ) { if ( is_array( $value ) ) { return implode( ', ', array_map( array( __CLASS__, 'display_value' ), $value ) ); } return is_scalar( $value ) ? (string) $value : ''; }
+	private static function filter_query_args( $args ) { $out = array(); if ( $args['search'] !== '' ) { $out['s'] = $args['search']; } if ( $args['form_id'] ) { $out['form_id'] = $args['form_id']; } if ( $args['from'] !== '' ) { $out['date_from'] = $args['from']; } if ( $args['to'] !== '' ) { $out['date_to'] = $args['to']; } return $out; }
+}
