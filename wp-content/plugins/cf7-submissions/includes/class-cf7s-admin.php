@@ -30,11 +30,14 @@ final class CF7S_Admin {
 	public static function assets( $hook ) { if ( 'toplevel_page_cf7-submissions' !== $hook ) { return; } wp_enqueue_style( 'cf7s-admin', CF7S_URL . 'assets/css/admin.css', array(), CF7S_VERSION ); wp_enqueue_script( 'cf7s-admin', CF7S_URL . 'assets/js/admin.js', array(), CF7S_VERSION, true ); }
 	public static function request_args() {
 		return array(
-			'search' => isset( $_REQUEST['s'] ) ? sanitize_text_field( wp_unslash( $_REQUEST['s'] ) ) : '',
-			'form_id' => isset( $_REQUEST['form_id'] ) ? absint( $_REQUEST['form_id'] ) : 0,
-			'from' => isset( $_REQUEST['date_from'] ) ? sanitize_text_field( wp_unslash( $_REQUEST['date_from'] ) ) : '',
-			'to' => isset( $_REQUEST['date_to'] ) ? sanitize_text_field( wp_unslash( $_REQUEST['date_to'] ) ) : '',
-			'page' => isset( $_REQUEST['paged'] ) ? absint( $_REQUEST['paged'] ) : 1,
+			// Filters are URL parameters; ignore POST data and cookies so the admin
+			// list and the admin-post CSV endpoint always read the same inputs.
+			'search' => isset( $_GET['s'] ) ? sanitize_text_field( wp_unslash( $_GET['s'] ) ) : '',
+			'form_id' => isset( $_GET['form_id'] ) ? absint( $_GET['form_id'] ) : 0,
+			'status' => isset( $_GET['status'] ) ? sanitize_key( wp_unslash( $_GET['status'] ) ) : '',
+			'from' => isset( $_GET['date_from'] ) ? sanitize_text_field( wp_unslash( $_GET['date_from'] ) ) : '',
+			'to' => isset( $_GET['date_to'] ) ? sanitize_text_field( wp_unslash( $_GET['date_to'] ) ) : '',
+			'page' => isset( $_GET['paged'] ) ? absint( $_GET['paged'] ) : 1,
 			'per_page' => 20,
 		);
 	}
@@ -54,21 +57,23 @@ final class CF7S_Admin {
 		if ( $detail ) { self::render_detail( $detail ); return; }
 		$result = CF7S_Repository::query( $args );
 		$pages = max( 1, (int) ceil( $result['total'] / $args['per_page'] ) );
+		$columns = self::columns_for_form( $args['form_id'] );
 		$export_url = wp_nonce_url( add_query_arg( array_merge( array( 'action' => 'cf7s_export' ), self::filter_query_args( $args ) ), admin_url( 'admin-post.php' ) ), 'cf7s_export' );
 		?>
 		<div class="wrap cf7s-wrap"><h1><?php esc_html_e( 'CF7 Submissions', 'cf7-submissions' ); ?></h1>
 		<form method="get" class="cf7s-filters"><input type="hidden" name="page" value="cf7-submissions" />
 		<label><?php esc_html_e( 'Search', 'cf7-submissions' ); ?> <input type="search" name="s" value="<?php echo esc_attr( $args['search'] ); ?>" /></label>
 		<label><?php esc_html_e( 'Form', 'cf7-submissions' ); ?> <select name="form_id"><option value="0"><?php esc_html_e( 'All forms', 'cf7-submissions' ); ?></option><?php foreach ( CF7S_Repository::forms() as $form ) : ?><option value="<?php echo esc_attr( $form->form_id ); ?>" <?php selected( $args['form_id'], $form->form_id ); ?>><?php echo esc_html( $form->form_title . ' (#' . $form->form_id . ')' ); ?></option><?php endforeach; ?></select></label>
+		<label><?php esc_html_e( 'Status', 'cf7-submissions' ); ?> <select name="status"><option value=""><?php esc_html_e( 'All statuses', 'cf7-submissions' ); ?></option><?php foreach ( self::status_options() as $status => $label ) : ?><option value="<?php echo esc_attr( $status ); ?>" <?php selected( $args['status'], $status ); ?>><?php echo esc_html( $label ); ?></option><?php endforeach; ?></select></label>
 		<label><?php esc_html_e( 'From', 'cf7-submissions' ); ?> <input type="date" name="date_from" value="<?php echo esc_attr( $args['from'] ); ?>" /></label>
 		<label><?php esc_html_e( 'To', 'cf7-submissions' ); ?> <input type="date" name="date_to" value="<?php echo esc_attr( $args['to'] ); ?>" /></label>
 		<button class="button"><?php esc_html_e( 'Filter', 'cf7-submissions' ); ?></button> <a class="button" href="<?php echo esc_url( $export_url ); ?>"><?php esc_html_e( 'Export filtered CSV', 'cf7-submissions' ); ?></a>
 		</form>
 		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>"><input type="hidden" name="action" value="cf7s_delete" /><?php wp_nonce_field( 'cf7s_delete' ); ?>
-		<table class="widefat fixed striped cf7s-table"><thead><tr><td class="check-column"><input type="checkbox" class="cf7s-select-all" /></td><th><?php esc_html_e( 'Date (UTC)', 'cf7-submissions' ); ?></th><th><?php esc_html_e( 'Form', 'cf7-submissions' ); ?></th><th><?php esc_html_e( 'Status', 'cf7-submissions' ); ?></th><th><?php esc_html_e( 'Fields', 'cf7-submissions' ); ?></th><th><?php esc_html_e( 'Action', 'cf7-submissions' ); ?></th></tr></thead><tbody>
-		<?php if ( ! $result['rows'] ) : ?><tr><td colspan="6"><?php esc_html_e( 'No submissions found.', 'cf7-submissions' ); ?></td></tr><?php endif; ?>
+		<table class="widefat fixed striped cf7s-table"><thead><tr><td class="check-column"><input type="checkbox" class="cf7s-select-all" /></td><?php foreach ( $columns as $column ) : ?><th><?php echo esc_html( $column['label'] ); ?></th><?php endforeach; ?><th><?php esc_html_e( 'Actions', 'cf7-submissions' ); ?></th></tr></thead><tbody>
+		<?php if ( ! $result['rows'] ) : ?><tr><td colspan="<?php echo esc_attr( count( $columns ) + 2 ); ?>"><?php esc_html_e( 'No submissions found.', 'cf7-submissions' ); ?></td></tr><?php endif; ?>
 		<?php foreach ( $result['rows'] as $row ) : $fields = CF7S_Repository::decode( $row->fields ); ?>
-		<tr><th class="check-column"><input type="checkbox" name="submission_ids[]" value="<?php echo esc_attr( $row->id ); ?>" /></th><td><?php echo esc_html( $row->submitted_at ); ?></td><td><?php echo esc_html( $row->form_title . ' (#' . $row->form_id . ')' ); ?></td><td><code><?php echo esc_html( self::status_label( $row->status ) ); ?></code></td><td><?php echo esc_html( implode( ', ', array_slice( self::field_values( $fields ), 0, 5 ) ) ); ?><?php echo count( self::field_values( $fields ) ) > 5 ? esc_html( ' +' . ( count( self::field_values( $fields ) ) - 5 ) ) : ''; ?></td><td><a href="<?php echo esc_url( add_query_arg( array( 'page' => 'cf7-submissions', 'view' => $row->id ), admin_url( 'admin.php' ) ) ); ?>"><?php esc_html_e( 'View details', 'cf7-submissions' ); ?></a></td></tr>
+		<tr><th class="check-column"><input type="checkbox" name="submission_ids[]" value="<?php echo esc_attr( $row->id ); ?>" /></th><?php foreach ( $columns as $column ) : ?><td><?php echo esc_html( self::column_value( $column, $row, $fields ) ); ?></td><?php endforeach; ?><td><a href="<?php echo esc_url( add_query_arg( array( 'page' => 'cf7-submissions', 'view' => $row->id ), admin_url( 'admin.php' ) ) ); ?>"><?php esc_html_e( 'View details', 'cf7-submissions' ); ?></a></td></tr>
 		<?php endforeach; ?></tbody></table><p><button type="submit" class="button button-secondary" data-confirm="<?php echo esc_attr__( 'Delete selected submissions?', 'cf7-submissions' ); ?>"><?php esc_html_e( 'Delete selected', 'cf7-submissions' ); ?></button></p></form>
 		<?php if ( $pages > 1 ) : ?><div class="tablenav"><div class="tablenav-pages"><?php echo wp_kses_post( paginate_links( array( 'base' => add_query_arg( array_merge( array( 'page' => 'cf7-submissions', 'paged' => '%#%' ), self::filter_query_args( $args ) ), admin_url( 'admin.php' ) ), 'format' => '', 'current' => max( 1, $args['page'] ), 'total' => $pages ) ) ); ?></div></div><?php endif; ?>
 		</div><?php
@@ -92,6 +97,44 @@ final class CF7S_Admin {
 		return $values;
 	}
 
+	/** Shared table/export column definition for general and selected-form views. */
+	public static function columns_for_form( $form_id ) {
+		$columns = array(
+			array( 'key' => 'id', 'label' => __( 'ID', 'cf7-submissions' ), 'source' => 'meta' ),
+			array( 'key' => 'submitted_at', 'label' => __( 'Date (UTC)', 'cf7-submissions' ), 'source' => 'meta' ),
+		);
+		if ( ! absint( $form_id ) ) {
+			$columns[] = array( 'key' => 'form_title', 'label' => __( 'Formulaire', 'cf7-submissions' ), 'source' => 'meta' );
+		}
+		$columns[] = array( 'key' => 'status', 'label' => __( 'Status', 'cf7-submissions' ), 'source' => 'status' );
+		if ( absint( $form_id ) ) {
+			foreach ( CF7S_Repository::field_names_for_form( $form_id ) as $field_name ) {
+				$columns[] = array( 'key' => $field_name, 'label' => $field_name, 'source' => 'field' );
+			}
+		} else {
+			$columns[] = array( 'key' => 'submission_data', 'label' => __( 'Submission Data', 'cf7-submissions' ), 'source' => 'summary' );
+		}
+		return $columns;
+	}
+
+	public static function column_value( $column, $row, array $fields ) {
+		if ( 'meta' === $column['source'] ) {
+			if ( 'form_title' === $column['key'] ) { return $row->form_title; }
+			return isset( $row->{ $column['key'] } ) ? $row->{ $column['key'] } : '';
+		}
+		if ( 'status' === $column['source'] ) { return self::status_label( $row->status ); }
+		if ( 'summary' === $column['source'] ) { return self::submission_data( $fields ); }
+		return isset( $fields[ $column['key'] ] ) ? self::display_value( $fields[ $column['key'] ] ) : '';
+	}
+
+	private static function submission_data( array $fields ) {
+		$parts = array();
+		foreach ( $fields as $name => $value ) {
+			$parts[] = $name . ': ' . self::display_value( $value );
+		}
+		return implode( ' ; ', $parts );
+	}
+
 	private static function status_label( $status ) {
 		$labels = array(
 			'mail_sent' => __( 'Succès', 'cf7-submissions' ),
@@ -106,6 +149,10 @@ final class CF7S_Admin {
 		return isset( $labels[ $status ] ) ? $labels[ $status ] : sprintf( __( 'Autre (%s)', 'cf7-submissions' ), sanitize_key( $status ) );
 	}
 
+	private static function status_options() {
+		return array( 'mail_sent' => __( 'Succès', 'cf7-submissions' ), 'mail_failed' => __( 'Échec', 'cf7-submissions' ), 'pending' => __( 'En attente', 'cf7-submissions' ), 'aborted' => __( 'Interrompu', 'cf7-submissions' ), 'spam' => __( 'Indésirable', 'cf7-submissions' ), 'validation_failed' => __( 'Validation échouée', 'cf7-submissions' ), 'acceptance_missing' => __( 'Consentement manquant', 'cf7-submissions' ), 'error' => __( 'Erreur', 'cf7-submissions' ) );
+	}
+
 	private static function flatten_values( $value ) {
 		if ( is_array( $value ) ) {
 			$values = array();
@@ -117,5 +164,5 @@ final class CF7S_Admin {
 	}
 
 	private static function display_value( $value ) { if ( is_array( $value ) ) { return implode( ', ', array_map( array( __CLASS__, 'display_value' ), $value ) ); } return is_scalar( $value ) ? (string) $value : ''; }
-	private static function filter_query_args( $args ) { $out = array(); if ( $args['search'] !== '' ) { $out['s'] = $args['search']; } if ( $args['form_id'] ) { $out['form_id'] = $args['form_id']; } if ( $args['from'] !== '' ) { $out['date_from'] = $args['from']; } if ( $args['to'] !== '' ) { $out['date_to'] = $args['to']; } return $out; }
+	private static function filter_query_args( $args ) { $out = array(); if ( $args['search'] !== '' ) { $out['s'] = $args['search']; } if ( $args['form_id'] ) { $out['form_id'] = $args['form_id']; } if ( $args['status'] !== '' ) { $out['status'] = $args['status']; } if ( $args['from'] !== '' ) { $out['date_from'] = $args['from']; } if ( $args['to'] !== '' ) { $out['date_to'] = $args['to']; } return $out; }
 }

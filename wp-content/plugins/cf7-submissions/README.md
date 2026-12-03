@@ -10,7 +10,7 @@ Plugin WordPress indépendant qui enregistre et gère les soumissions de Contact
 - Enregistrement de l'identifiant et du nom du formulaire, de la date UTC et du statut final CF7 (`mail_sent`, `mail_failed`, etc.).
 - Respect de la directive CF7 `do_not_store`.
 - Page d'administration avec recherche, filtres par formulaire et date, pagination, détails et suppression individuelle ou en lot.
-- Export CSV filtré : une ligne par soumission et une colonne `Submission Data` regroupant les noms et valeurs des champs.
+- Export CSV filtré : une ligne par soumission et des en-têtes synchronisés avec la vue choisie dans le filtre Formulaire.
 - Réglage de désinstallation : les données sont conservées par défaut et peuvent être supprimées explicitement.
 
 ## Prérequis
@@ -44,9 +44,9 @@ Les soumissions invalides ou reconnues comme spam ne passent pas par le hook de 
 
 L'accès à la liste, aux détails, à la suppression, aux réglages et à l'export est réservé aux utilisateurs ayant la capacité `manage_options`. Les actions de suppression et d'export utilisent des nonces.
 
-L'export CSV respecte les filtres courants. Il utilise un BOM UTF-8 pour la compatibilité Excel, garde une ligne par soumission et rassemble chaque champ sous la forme `Nom du champ: valeur`. Les valeurs multiples sont jointes par des virgules. Les cellules susceptibles d'être interprétées comme des formules par un tableur sont neutralisées.
+L'export CSV respecte la recherche et les filtres de formulaire, de statut et de date. Il utilise un BOM UTF-8 pour la compatibilité Excel et garde une ligne par soumission. L'export et le tableau partagent la même définition de colonnes. Sans formulaire sélectionné, la vue générale contient `ID`, `Date (UTC)`, `Formulaire`, `Status` et `Submission Data`. Avec un formulaire sélectionné, elle contient `ID`, `Date (UTC)`, `Status`, puis une colonne par champ de ce formulaire. Les valeurs UTM restent incluses dans les champs du formulaire ou dans `Submission Data`. Les cellules susceptibles d'être interprétées comme des formules par un tableur sont neutralisées.
 
-La colonne **Fields** de la liste affiche les valeurs non vides des cinq premiers champs, dans leur ordre de stockage, et indique `+N` pour les autres. **View details** présente toutes les données avec les noms de champs.
+La vue générale regroupe les réponses sous la forme `nom_du_champ: valeur` dans `Submission Data`. La vue d'un formulaire affiche les champs individuellement, dans l'ordre du formulaire, et conserve les champs des anciennes soumissions qui ne figurent plus dans sa configuration actuelle. **View details** présente toutes les données avec les noms de champs.
 
 ## Confidentialité et désinstallation
 

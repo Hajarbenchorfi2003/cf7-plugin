@@ -50,7 +50,7 @@ final class CF7S_Repository {
 
 	public static function query( array $args = array(), $paginate = true ) {
 		global $wpdb;
-		$args = wp_parse_args( $args, array( 'search' => '', 'form_id' => 0, 'from' => '', 'to' => '', 'page' => 1, 'per_page' => 20 ) );
+		$args = wp_parse_args( $args, array( 'search' => '', 'form_id' => 0, 'status' => '', 'from' => '', 'to' => '', 'page' => 1, 'per_page' => 20 ) );
 		$table = CF7S_Database::table_name();
 		$where = array( '1=1' );
 		$params = array();
@@ -60,6 +60,7 @@ final class CF7S_Repository {
 			array_push( $params, $needle, $needle, $needle );
 		}
 		if ( absint( $args['form_id'] ) ) { $where[] = 'form_id = %d'; $params[] = absint( $args['form_id'] ); }
+		if ( '' !== $args['status'] ) { $where[] = 'status = %s'; $params[] = sanitize_key( $args['status'] ); }
 		foreach ( array( 'from' => '>=' , 'to' => '<=' ) as $key => $operator ) {
 			if ( preg_match( '/^\d{4}-\d{2}-\d{2}$/', (string) $args[ $key ] ) ) { $where[] = "submitted_at {$operator} %s"; $params[] = 'from' === $key ? $args[ $key ] . ' 00:00:00' : $args[ $key ] . ' 23:59:59'; }
 		}
@@ -92,6 +93,28 @@ final class CF7S_Repository {
 	public static function forms() {
 		global $wpdb;
 		return $wpdb->get_results( 'SELECT form_id, MAX(form_title) AS form_title FROM ' . CF7S_Database::table_name() . ' GROUP BY form_id ORDER BY form_title ASC' );
+	}
+
+	/** Field keys in current form order, followed by keys retained in older submissions. */
+	public static function field_names_for_form( $form_id ) {
+		global $wpdb;
+		$form_id = absint( $form_id );
+		$names = array();
+		if ( class_exists( 'WPCF7_ContactForm' ) ) {
+			$form = WPCF7_ContactForm::get_instance( $form_id );
+			if ( $form ) {
+				foreach ( $form->scan_form_tags() as $tag ) {
+					if ( ! empty( $tag->name ) && ! in_array( $tag->name, $names, true ) ) { $names[] = $tag->name; }
+				}
+			}
+		}
+		$rows = $wpdb->get_col( $wpdb->prepare( 'SELECT fields FROM ' . CF7S_Database::table_name() . ' WHERE form_id = %d ORDER BY id ASC', $form_id ) );
+		foreach ( $rows as $json ) {
+			foreach ( array_keys( self::decode( $json ) ) as $name ) {
+				if ( ! in_array( $name, $names, true ) ) { $names[] = $name; }
+			}
+		}
+		return $names;
 	}
 
 	public static function decode( $json ) {

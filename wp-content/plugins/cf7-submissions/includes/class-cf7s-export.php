@@ -12,33 +12,29 @@ final class CF7S_Export {
 		$result = CF7S_Repository::query( $args, false );
 		header( 'Content-Type: text/csv; charset=utf-8' );
 		header( 'Content-Disposition: attachment; filename=cf7-submissions-' . gmdate( 'Y-m-d' ) . '.csv' );
-		$output = fopen( 'php://output', 'w' );
-		// UTF-8 BOM helps Excel detect accents and non-ASCII characters correctly.
-		fwrite( $output, "\xEF\xBB\xBF" );
-		fputcsv( $output, array( 'ID', 'Date (UTC)', 'Formulaire', 'Status', 'Submission Data' ), ',', '"', '' );
-		foreach ( $result['rows'] as $row ) {
-			$fields = CF7S_Repository::decode( $row->fields );
-			$parts = array();
-			foreach ( $fields as $key => $value ) {
-				$parts[] = self::display_value( $key ) . ': ' . self::display_value( $value );
-			}
-			$submission_data = self::csv_value( implode( ' ; ', $parts ) );
-			fputcsv( $output, array( (int) $row->id, $row->submitted_at, self::csv_value( $row->form_title ), self::csv_value( $row->status ), $submission_data ), ',', '"', '' );
-		}
-		fclose( $output );
+		echo self::generate_csv( $args['form_id'], $result['rows'] );
 		exit;
 	}
 
-	private static function display_value( $value ) {
-		if ( is_array( $value ) ) {
-			$items = array();
-			foreach ( $value as $key => $item ) {
-				$items[] = is_int( $key ) ? self::display_value( $item ) : self::display_value( $key ) . ': ' . self::display_value( $item );
+	/** Build CSV with the exact data columns used by the admin table. */
+	public static function generate_csv( $form_id, array $rows ) {
+		$output = fopen( 'php://temp', 'w+' );
+		// UTF-8 BOM helps Excel detect accents and non-ASCII characters correctly.
+		fwrite( $output, "\xEF\xBB\xBF" );
+		$columns = CF7S_Admin::columns_for_form( $form_id );
+		fputcsv( $output, array_map( static function ( $column ) { return $column['label']; }, $columns ), ',', '"', '' );
+		foreach ( $rows as $row ) {
+			$fields = CF7S_Repository::decode( $row->fields );
+			$line = array();
+			foreach ( $columns as $column ) {
+				$line[] = self::csv_value( CF7S_Admin::column_value( $column, $row, $fields ) );
 			}
-			return implode( ', ', $items );
+			fputcsv( $output, $line, ',', '"', '' );
 		}
-		if ( is_bool( $value ) ) { return $value ? '1' : '0'; }
-		return is_scalar( $value ) || null === $value ? (string) $value : '';
+		rewind( $output );
+		$csv = stream_get_contents( $output );
+		fclose( $output );
+		return $csv;
 	}
 
 	private static function csv_value( $value ) { $value = (string) $value; return preg_match( '/^[\s]*[=+\-@]/u', $value ) ? "'" . $value : $value; }
