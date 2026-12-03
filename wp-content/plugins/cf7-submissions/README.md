@@ -1,0 +1,76 @@
+# CF7 Submissions
+
+Plugin WordPress indépendant qui enregistre et gère les soumissions de Contact Form 7 dans une table dédiée.
+
+## Fonctionnalités
+
+- Capture des soumissions CF7 validées, avant l'envoi de l'e-mail, afin que les données restent disponibles même si la livraison échoue.
+- Stockage générique des champs sous forme JSON : aucun champ propre à un formulaire n'est codé en dur.
+- Conservation de l'ordre des champs et prise en charge des tableaux de valeurs (cases à cocher et sélections multiples).
+- Enregistrement de l'identifiant et du nom du formulaire, de la date UTC et du statut final CF7 (`mail_sent`, `mail_failed`, etc.).
+- Respect de la directive CF7 `do_not_store`.
+- Page d'administration avec recherche, filtres par formulaire et date, pagination, détails et suppression individuelle ou en lot.
+- Export CSV filtré : une ligne par soumission et une colonne `Submission Data` regroupant les noms et valeurs des champs.
+- Réglage de désinstallation : les données sont conservées par défaut et peuvent être supprimées explicitement.
+
+## Prérequis
+
+- WordPress 6.2 ou ultérieur.
+- PHP 7.4 ou ultérieur.
+- Contact Form 7 actif pour capturer les soumissions.
+
+## Installation
+
+1. Copier le dossier `cf7-submissions` dans `wp-content/plugins/`.
+2. Activer **CF7 Submissions** depuis **Extensions > Extensions installées**.
+3. Vérifier que Contact Form 7 est actif.
+4. Ouvrir **CF7 Submissions** dans le tableau de bord WordPress.
+
+La table est créée à l'activation. Le plugin vérifie aussi la version du schéma au chargement et applique les mises à niveau nécessaires.
+
+## Stockage
+
+Le plugin crée une table nommée `{$wpdb->prefix}cf7_submissions`. Elle contient des métadonnées communes (ID de formulaire, titre, date UTC, statut) ainsi que les champs soumis en JSON. Les modifications apportées aux champs des formulaires ne nécessitent pas de changement de schéma ni de configuration du plugin.
+
+Les noms des fichiers téléversés sont enregistrés. Le plugin ne copie pas les fichiers eux-mêmes : Contact Form 7 gère leur stockage temporaire et leur suppression.
+
+## Statuts
+
+La ligne est insérée avec le statut `pending` au début du traitement. Après le traitement CF7, le statut est remplacé par le résultat final, par exemple `mail_sent`, `mail_failed` ou `aborted`.
+
+Les soumissions invalides ou reconnues comme spam ne passent pas par le hook de capture et ne sont donc pas stockées. Les anciennes lignes antérieures à l'ajout de la colonne `status` reçoivent la valeur par défaut `pending`.
+
+## Administration et export
+
+L'accès à la liste, aux détails, à la suppression, aux réglages et à l'export est réservé aux utilisateurs ayant la capacité `manage_options`. Les actions de suppression et d'export utilisent des nonces.
+
+L'export CSV respecte les filtres courants. Il utilise un BOM UTF-8 pour la compatibilité Excel, garde une ligne par soumission et rassemble chaque champ sous la forme `Nom du champ: valeur`. Les valeurs multiples sont jointes par des virgules. Les cellules susceptibles d'être interprétées comme des formules par un tableur sont neutralisées.
+
+La colonne **Fields** de la liste affiche les valeurs non vides des cinq premiers champs, dans leur ordre de stockage, et indique `+N` pour les autres. **View details** présente toutes les données avec les noms de champs.
+
+## Confidentialité et désinstallation
+
+Les soumissions peuvent contenir des données personnelles. Il appartient à l'administrateur du site de définir leur durée de conservation et de traiter les demandes d'accès ou d'effacement conformément à sa politique de confidentialité.
+
+Par défaut, la désinstallation conserve la table et les soumissions. Pour les supprimer lors de la désinstallation, ouvrir **CF7 Submissions > Settings** et cocher **Delete all stored submissions when this plugin is uninstalled**. La désactivation seule ne supprime aucune donnée.
+
+## Structure du plugin
+
+```text
+cf7-submissions/
+├── cf7-submissions.php
+├── uninstall.php
+├── includes/
+│   ├── class-cf7s-admin.php
+│   ├── class-cf7s-capture.php
+│   ├── class-cf7s-database.php
+│   ├── class-cf7s-export.php
+│   └── class-cf7s-repository.php
+└── assets/
+    ├── css/admin.css
+    └── js/admin.js
+```
+
+## Développement
+
+Le plugin n'ajoute aucune dépendance PHP ou JavaScript et ne modifie aucun fichier du thème. Les valeurs sont échappées lors de leur affichage, les paramètres SQL variables utilisent `$wpdb->prepare()` ou les méthodes d'insertion/mise à jour de `$wpdb`, et les actions d'administration vérifient les capacités et les nonces.
