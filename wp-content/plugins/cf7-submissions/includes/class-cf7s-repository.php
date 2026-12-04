@@ -146,6 +146,53 @@ final class CF7S_Repository {
 		return $names;
 	}
 
+	/** Returns labels associated with CF7 field tags in the form template. */
+	public static function field_labels_for_form( $form_id ) {
+		$labels = array();
+		if ( ! class_exists( 'WPCF7_ContactForm' ) ) { return $labels; }
+		$form = WPCF7_ContactForm::get_instance( absint( $form_id ) );
+		if ( ! $form ) { return $labels; }
+
+		$tags_by_id = array();
+		foreach ( $form->scan_form_tags() as $tag ) {
+			if ( empty( $tag->name ) ) { continue; }
+			$id = $tag->get_option( 'id', 'id', true );
+			if ( $id ) { $tags_by_id[ $id ] = $tag->name; }
+		}
+
+		$template = (string) $form->prop( 'form' );
+		if ( preg_match_all( '/<label\b([^>]*)>(.*?)<\/label\s*>/is', $template, $matches, PREG_SET_ORDER ) ) {
+			foreach ( $matches as $match ) {
+				$attributes = $match[1];
+				$contents = $match[2];
+				$label = self::clean_form_label( $contents );
+				if ( '' === $label ) { continue; }
+
+				if ( preg_match_all( '/\[\s*[a-z][a-z0-9_-]*\*?\s+([^\s\]]+)/i', $contents, $tag_matches ) ) {
+					foreach ( $tag_matches[1] as $field_name ) {
+						$field_name = str_replace( '.', '_', $field_name );
+						if ( ! isset( $labels[ $field_name ] ) ) { $labels[ $field_name ] = $label; }
+					}
+				}
+
+				if ( preg_match( '/\bfor\s*=\s*(["\'])(.*?)\1/i', $attributes, $for_match ) && isset( $tags_by_id[ $for_match[2] ] ) ) {
+					$field_name = $tags_by_id[ $for_match[2] ];
+					if ( ! isset( $labels[ $field_name ] ) ) { $labels[ $field_name ] = $label; }
+				}
+			}
+		}
+
+		return $labels;
+	}
+
+	private static function clean_form_label( $label ) {
+		$label = preg_replace( '/\[[^\]]*\]/', ' ', (string) $label );
+		$label = preg_replace( '/%\d+\$s/', ' ', $label );
+		$label = html_entity_decode( wp_strip_all_tags( $label ), ENT_QUOTES, 'UTF-8' );
+		$label = preg_replace( '/[\s\x{00a0}]+/u', ' ', $label );
+		return trim( $label );
+	}
+
 	public static function decode( $json ) {
 		$data = json_decode( (string) $json, true );
 		return is_array( $data ) ? $data : array();

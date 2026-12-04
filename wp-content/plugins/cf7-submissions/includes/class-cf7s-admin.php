@@ -118,15 +118,24 @@ final class CF7S_Admin {
 			}
 		}
 		if ( absint( $form_id ) ) {
+			$field_labels = CF7S_Repository::field_labels_for_form( $form_id );
 			foreach ( CF7S_Repository::field_names_for_form( $form_id ) as $field_name ) {
 				if ( ! CF7S_Repository::is_utm_field( $field_name ) ) {
-					$columns[] = array( 'key' => $field_name, 'label' => $field_name, 'source' => 'field' );
+					$label = isset( $field_labels[ $field_name ] ) ? $field_labels[ $field_name ] : self::humanize_field_name( $field_name );
+					$columns[] = array( 'key' => $field_name, 'label' => $label, 'source' => 'field' );
 				}
 			}
 		} else {
 			$columns[] = array( 'key' => 'submission_data', 'label' => __( 'Submission Data', 'cf7-submissions' ), 'source' => 'summary' );
 		}
 		return $columns;
+	}
+
+	private static function humanize_field_name( $field_name ) {
+		$name = preg_replace( '/([a-z0-9])([A-Z])/', '$1 $2', (string) $field_name );
+		$name = preg_replace( '/[_\-\.]+/', ' ', $name );
+		$name = trim( preg_replace( '/\s+/', ' ', $name ) );
+		return function_exists( 'mb_convert_case' ) ? mb_convert_case( $name, MB_CASE_TITLE, 'UTF-8' ) : ucwords( strtolower( $name ) );
 	}
 
 	private static function utm_labels() {
