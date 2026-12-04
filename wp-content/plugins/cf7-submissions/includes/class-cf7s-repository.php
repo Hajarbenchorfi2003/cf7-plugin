@@ -185,6 +185,42 @@ final class CF7S_Repository {
 		return $labels;
 	}
 
+	/** Metadata used only for rendering readable table and CSV headers. */
+	public static function field_metadata_for_form( $form_id ) {
+		$metadata = array();
+		if ( class_exists( 'WPCF7_ContactForm' ) ) {
+			$form = WPCF7_ContactForm::get_instance( absint( $form_id ) );
+			if ( $form ) {
+				$labels = self::field_labels_for_form( $form_id );
+				foreach ( $form->scan_form_tags() as $tag ) {
+					if ( empty( $tag->name ) ) { continue; }
+					$metadata[ $tag->name ] = array(
+						'type' => (string) $tag->basetype,
+						'label' => isset( $labels[ $tag->name ] ) ? $labels[ $tag->name ] : '',
+						'placeholder' => self::first_option_value( $tag, 'placeholder' ),
+						'aria_label' => self::first_option_value( $tag, 'aria-label' ),
+						'description' => self::first_option_value( $tag, 'title' ),
+					);
+				}
+			}
+		}
+
+		foreach ( self::field_names_for_form( $form_id ) as $name ) {
+			if ( isset( $metadata[ $name ] ) ) { continue; }
+			$type = '';
+			if ( preg_match( '/^(text|textarea|email|tel|phone|select|radio|checkbox|file|date|url|number|acceptance|quiz|hidden)(?:[-_.]\d+)?$/i', (string) $name, $matches ) ) {
+				$type = strtolower( $matches[1] );
+			}
+			$metadata[ $name ] = array( 'type' => $type, 'label' => '', 'placeholder' => '', 'aria_label' => '', 'description' => '' );
+		}
+		return $metadata;
+	}
+
+	private static function first_option_value( $tag, $option_name ) {
+		$value = $tag->get_option( $option_name, '', true );
+		return is_string( $value ) ? trim( $value ) : '';
+	}
+
 	private static function clean_form_label( $label ) {
 		$label = preg_replace( '/\[[^\]]*\]/', ' ', (string) $label );
 		$label = preg_replace( '/%\d+\$s/', ' ', $label );
